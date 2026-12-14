@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True
+        env_file=(".env", ".env.local"), env_file_encoding="utf-8", extra="ignore", populate_by_name=True
     )
 
     # --- LLM -----------------------------------------------------------------
@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
     )
-    gemini_model: str = "gemini-flash-latest"  # alias: survives Google retiring pinned versions
+    gemini_model: str = "gemini-flash-lite-latest"  # alias survives Google retiring pinned versions
     groq_api_key: str | None = None
     groq_model: str = "llama-3.3-70b-versatile"
     llm_temperature: float = 0.0

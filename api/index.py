@@ -1,7 +1,6 @@
-"""Vercel entry point: the Python runtime serves the ASGI `app` exported here.
-
-vercel.json rewrites every path to this function, so FastAPI handles all routing
-(UI at /, API under /v1, OpenAPI docs at /docs).
+"""Vercel entry point. Vercel detects FastAPI, installs the package from pyproject.toml and
+serves this ASGI `app` for every path, so FastAPI does all routing (UI at /, API under /v1,
+OpenAPI docs at /docs). No rewrites are needed: a rewrite would change the path FastAPI sees.
 """
 
 import sys

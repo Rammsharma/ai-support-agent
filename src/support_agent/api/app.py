@@ -56,7 +56,11 @@ def create_app(service: SupportService | None = None, settings: Settings | None 
 
     def get_service() -> SupportService:
         if app.state.service is None:  # lazy: keeps cold starts and /health fast
-            app.state.service = SupportService.from_settings(settings)
+            try:
+                app.state.service = SupportService.from_settings(settings)
+            except RuntimeError as exc:  # missing API key / database URI
+                logging.getLogger(__name__).error("Agent not configured: %s", exc)
+                raise HTTPException(status_code=503, detail=f"Agent not configured: {exc}") from exc
         return app.state.service
 
     def require_api_key(x_api_key: str | None = Header(default=None)) -> None:

@@ -93,11 +93,11 @@ Example session (exact wording varies by model):
 
 ```text
 you > where is my headphones order?
-nova> Your Wireless Headphones (ORD-1001) are out for delivery in Bengaluru today with BlueDart, tracking BD7781234IN.
+agent> Your Wireless Headphones (ORD-1001) are out for delivery in Bengaluru today with BlueDart, tracking BD7781234IN.
       [shipping · automated · 1840 ms · tools: list_recent_orders, track_shipment]
 
 you > also refund my keyboard, it double-types
-nova> Done: I've refunded 89.50 USD for ORD-1002 (refund RF-3F9A1C2B). It'll reach your card in 5-7 business days.
+agent> Done: I've refunded 89.50 USD for ORD-1002 (refund RF-3F9A1C2B). It'll reach your card in 5-7 business days.
       [refund · automated · 2210 ms · tools: process_refund]
 ```
 

@@ -89,6 +89,23 @@ def create_app(service: SupportService | None = None, settings: Settings | None 
     def demo_page() -> str:
         return _demo_page()
 
+    @app.get("/v1/config")
+    def public_config() -> dict:
+        """Non-secret runtime info the UI renders (company, model, storage)."""
+        model = {
+            "gemini": settings.gemini_model,
+            "openai": settings.openai_model,
+            "groq": settings.groq_model,
+        }[settings.llm_provider]
+        return {
+            "company_name": settings.company_name,
+            "llm_provider": settings.llm_provider,
+            "model": model,
+            "storage_backend": settings.storage_backend,
+            "auto_refund_limit": settings.auto_refund_limit,
+            "refund_window_days": settings.refund_window_days,
+        }
+
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok", "version": __version__}

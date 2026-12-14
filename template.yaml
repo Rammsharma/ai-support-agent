@@ -1,0 +1,127 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: AI Customer Support Agent - Lambda (container) + API Gateway HTTP API + DynamoDB
+
+Parameters:
+  Stage:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+  OpenAISecretArn:
+    Type: String
+    Description: ARN of a Secrets Manager secret whose SecretString is the OpenAI API key
+  OpenAIModel:
+    Type: String
+    Default: gpt-4.1-mini
+  ApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Optional shared X-API-Key for /v1 routes (leave empty when using a JWT authorizer)
+  AutoRefundLimit:
+    Type: Number
+    Default: 100
+
+Conditions:
+  IsProd: !Equals [!Ref Stage, prod]
+
+Globals:
+  Function:
+    Timeout: 29 # API Gateway HTTP API hard limit is 30s
+    MemorySize: 1024
+    Architectures: [arm64]
+    Tracing: Active
+    Environment:
+      Variables:
+        STORAGE_BACKEND: dynamodb
+        DYNAMODB_TABLE: !Ref SupportTable
+        LLM_PROVIDER: openai
+        OPENAI_MODEL: !Ref OpenAIModel
+        OPENAI_API_KEY: !Sub "{{resolve:secretsmanager:${OpenAISecretArn}}}"
+        API_KEY: !Ref ApiKey
+        AUTO_REFUND_LIMIT: !Ref AutoRefundLimit
+        LOG_LEVEL: INFO
+
+Resources:
+  SupportTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub ai-support-agent-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+        - { AttributeName: GSI1PK, AttributeType: S }
+        - { AttributeName: GSI1SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - { AttributeName: GSI1PK, KeyType: HASH }
+            - { AttributeName: GSI1SK, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [IsProd, true, false]
+      SSESpecification:
+        SSEEnabled: true
+
+  SupportApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 20
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type, x-api-key, authorization]
+
+  SupportAgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub ai-support-agent-${Stage}
+      PackageType: Image
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SupportTable
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SupportApi
+            Path: /{proxy+}
+            Method: ANY
+    Metadata:
+      Dockerfile: Dockerfile.lambda
+      DockerContext: .
+      DockerTag: python3.12-v1
+
+  EscalationRateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Agent Lambda errors (every error becomes a fallback ticket)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref SupportAgentFunction }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the support agent API
+    Value: !Sub https://${SupportApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
+  TableName:
+    Value: !Ref SupportTable

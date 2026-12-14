@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nova · AI Customer Support Agent</title>
+<title>AI Customer Support Agent</title>
 <meta name="description" content="Live demo: LangGraph function-calling agent that resolves Tier-1 support tickets end to end.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2310b981'/><path d='M9 21V11l7 6 7-6v10' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <style>
@@ -153,7 +153,7 @@
       <svg width="18" height="18" viewBox="0 0 32 32"><path d="M8 23V9l8 7 8-7v14" stroke="white" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </div>
     <div>
-      <div class="title">Nova · AI Customer Support Agent</div>
+      <div class="title">AI Customer Support Agent</div>
       <div class="subtitle">LangGraph function calling · resolves Tier-1 tickets end to end, escalates the rest</div>
     </div>
     <nav>
@@ -179,7 +179,7 @@
     <section class="card chat" aria-label="Chat">
       <div class="chat-head">
         <span class="status-dot" aria-hidden="true"></span>
-        <span class="who">Nova</span>
+        <span class="who" id="assistant-name">Support Assistant</span>
         <span class="as" id="signed-in-as"></span>
       </div>
       <div class="thread" id="thread" aria-live="polite"></div>
@@ -203,21 +203,16 @@
       </div>
       <div class="card section stack">
         <h3>Under the hood</h3>
-        <b>Python</b> · LangChain · <b>LangGraph</b> state machine (triage → tools loop → handoff) ·
-        9 function-calling tools with business rules in code · PII redaction ·
-        <b>Gemini</b> · <b>MongoDB Atlas</b> · FastAPI on <b>Vercel</b>
+        <div id="stack"><b>Python</b> · LangChain · <b>LangGraph</b> state machine (triage → tools loop → handoff) ·
+        9 function-calling tools with business rules in code · PII redaction · FastAPI</div>
       </div>
     </aside>
   </main>
 </div>
 
 <script>
-const SCENARIOS = {
-  "C-1001": ["Where is my headphones order?", "Refund my keyboard, it double-types", "Cancel my USB-C cable order", "How long do card refunds take?"],
-  "C-1002": ["I want a refund for my smartwatch ORD-1004", "Can I return the mouse I bought last month?", "I was charged twice!! This is unacceptable"],
-  "C-1003": ["I can't log in, reset my password for daniel@example.com", "My speaker ORD-1006 is late, where is it?", "Let me talk to a human"],
-  guest: ["Track order ORD-1001", "What's your shipping policy?", "Do Pro members get free express shipping?"],
-};
+const PROVIDERS = { gemini: "Gemini", openai: "OpenAI", groq: "Groq" };
+const STORAGE = { mongodb: "MongoDB Atlas", dynamodb: "DynamoDB", memory: "in-memory store" };
 const TOOL_LABELS = {
   get_order_status: "Looked up the order", list_recent_orders: "Listed recent orders",
   track_shipment: "Fetched live tracking", cancel_order: "Cancelled the order",
@@ -227,7 +222,7 @@ const TOOL_LABELS = {
 };
 
 const $ = (id) => document.getElementById(id);
-const state = { customers: [], customerId: null, sessionId: null, busy: false };
+const state = { customers: [], customerId: null, sessionId: null, busy: false, config: { company_name: "our store" } };
 
 function esc(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -263,8 +258,26 @@ function renderOrders() {
     : `<li class="empty">${c ? "No orders." : "Guests can track an order by its ID, e.g. ORD-1001."}</li>`;
 }
 
+// Suggestions are built from the selected customer's real orders and account state.
+function suggestionsFor(c) {
+  if (!c) {
+    const anyOrder = state.customers.flatMap((x) => x.orders).find((o) => o.status === "shipped");
+    return [anyOrder ? `Track order ${anyOrder.order_id}` : "Track my order", "What's your shipping policy?", "How long do card refunds take?"];
+  }
+  const out = [];
+  if (c.account_status === "locked") out.push(`I can't log in, reset my password for ${c.email}`);
+  for (const o of c.orders) {
+    const item = o.items.split(",")[0];
+    if (o.status === "shipped") out.push(`Where is my ${item} (${o.order_id})?`);
+    else if (o.status === "delivered") out.push(`I want a refund for my ${item} ${o.order_id}`);
+    else if (o.status === "processing") out.push(`Cancel my ${item} order ${o.order_id}`);
+  }
+  out.push("How long do card refunds take?", "Let me talk to a human");
+  return out.slice(0, 5);
+}
+
 function renderChips() {
-  const items = SCENARIOS[state.customerId || "guest"] || [];
+  const items = suggestionsFor(state.customers.find((x) => x.customer_id === state.customerId));
   $("chips").innerHTML = items.map((t) => `<button class="chip" type="button">${esc(t)}</button>`).join("");
   $("chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => send(b.textContent)));
 }
@@ -285,8 +298,8 @@ function selectCustomer(id) {
   $("signed-in-as").textContent = c ? `signed in as ${c.name} (${c.customer_id})` : "guest session";
   $("thread").innerHTML = "";
   addMessage("agent", c
-    ? `Hi ${c.name.split(" ")[0]}, I'm Nova. I can track orders, process refunds and cancellations, reset passwords and answer policy questions. What can I help with?`
-    : "Hi, I'm Nova. You're not signed in, so share an order ID (e.g. ORD-1001) or ask me about our policies.");
+    ? `Hi ${c.name.split(" ")[0]}, welcome to ${state.config.company_name} support. I can track orders, process refunds and cancellations, reset passwords and answer policy questions. What can I help with?`
+    : `Hi, welcome to ${state.config.company_name} support. You're not signed in, so share an order ID or ask me about our policies.`);
   renderCustomers(); renderOrders(); renderChips();
   $("input").focus();
 }
@@ -360,7 +373,7 @@ async function loadCustomers(select = true) {
     state.customers = [];
   }
   if (select) selectCustomer(state.customers[0]?.customer_id ?? null);
-  else { renderCustomers(); renderOrders(); }
+  else { renderCustomers(); renderOrders(); renderChips(); }
 }
 
 function autosize() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
@@ -373,7 +386,16 @@ $("reset").addEventListener("click", async () => {
   catch (err) { addMessage("error", err.message); }
 });
 
-loadCustomers();
+async function loadConfig() {
+  try {
+    state.config = await api("/v1/config");
+    $("assistant-name").textContent = `${state.config.company_name} Support`;
+    $("stack").innerHTML += ` · <b>${esc(PROVIDERS[state.config.llm_provider] || state.config.llm_provider)}</b> (${esc(state.config.model)})` +
+      ` · <b>${esc(STORAGE[state.config.storage_backend] || state.config.storage_backend)}</b>`;
+  } catch { /* keep defaults */ }
+}
+
+loadConfig().then(() => loadCustomers());
 refreshMetrics();
 </script>
 </body>

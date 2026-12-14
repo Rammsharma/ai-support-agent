@@ -53,7 +53,7 @@ def test_input_validation(make_service):
 
 def test_demo_page_served(make_service):
     r = client_for(make_service([])).get("/")
-    assert r.status_code == 200 and "Nova" in r.text
+    assert r.status_code == 200 and "AI Customer Support Agent" in r.text
 
 
 def test_rate_limit_per_ip(make_service):
@@ -90,3 +90,12 @@ def test_missing_llm_key_returns_clear_503():
     assert client.get("/health").status_code == 200
     r = client.post("/v1/chat", json={"message": "hi"})
     assert r.status_code == 503 and "GEMINI_API_KEY" in r.json()["detail"]
+
+
+def test_public_config_has_no_secrets(make_service):
+    settings = Settings(
+        _env_file=None, llm_provider="gemini", gemini_api_key="secret-key", company_name="Shop"
+    )
+    body = TestClient(create_app(service=make_service([]), settings=settings)).get("/v1/config").json()
+    assert body["company_name"] == "Shop" and body["model"] == settings.gemini_model
+    assert "secret-key" not in str(body)

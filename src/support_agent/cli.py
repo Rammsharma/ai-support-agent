@@ -43,7 +43,7 @@ def main() -> None:
             meta += f" · tools: {', '.join(result.tools_used)}"
         if result.ticket_id:
             meta += f" · ticket {result.ticket_id}"
-        print(f"nova> {result.reply}\n      [{meta}]\n")
+        print(f"agent> {result.reply}\n      [{meta}]\n")
 
 
 if __name__ == "__main__":

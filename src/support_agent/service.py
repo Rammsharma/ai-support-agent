@@ -15,7 +15,7 @@ from langchain_core.messages import (
 )
 from pydantic import BaseModel
 
-from .agent import TriageClassifier, build_support_graph, redact_pii
+from .agent import TriageClassifier, build_support_graph, heuristic_triage, redact_pii
 from .agent.graph import SKIPPED_TOOL_RESULT
 from .config import Settings, get_settings
 from .knowledge_base import KnowledgeBase
@@ -125,11 +125,12 @@ class SupportService:
         return result
 
     def _fallback(self, message, session_id, customer_id, inputs, started) -> ChatResult:
+        triage = heuristic_triage(redact_pii(message))  # no LLM needed, so it works during outages
         ticket = open_ticket(
             self.repo,
             subject="AI agent failure: needs manual handling",
             summary=redact_pii(message),
-            category="general",
+            category=triage.intent,
             priority=TicketPriority.HIGH,
             session_id=session_id,
             customer_id=customer_id,
@@ -139,8 +140,8 @@ class SupportService:
         result = ChatResult(
             session_id=session_id,
             reply=reply,
-            intent="other",
-            sentiment="neutral",
+            intent=triage.intent,
+            sentiment=triage.sentiment,
             priority="high",
             resolution=Resolution.ESCALATED,
             ticket_id=ticket.ticket_id,

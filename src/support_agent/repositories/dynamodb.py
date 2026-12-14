@@ -52,6 +52,12 @@ class DynamoDBRepository:
         self._ttl_seconds = conversation_ttl_days * 86400
 
     # ---- customers ----------------------------------------------------------
+    def list_customers(self) -> list[Customer]:
+        resp = self._table.scan(
+            FilterExpression="SK = :p", ExpressionAttributeValues={":p": "PROFILE"}
+        )  # demo-sized data only; production would page through a GSI
+        return [Customer.model_validate(_plain(i)) for i in resp.get("Items", [])]
+
     def save_customer(self, customer: Customer) -> None:
         self._table.put_item(
             Item={
@@ -150,3 +156,20 @@ class DynamoDBRepository:
             Limit=limit,
         )
         return [Interaction.model_validate(_plain(i)) for i in resp.get("Items", [])]
+
+    # ---- demo + abuse protection --------------------------------------------
+    def seed(self, customers: list[Customer], orders: list[Order]) -> None:
+        for c in customers:
+            self.save_customer(c)
+        for o in orders:
+            self.save_order(o)
+
+    def hit_rate_limit(self, key: str, window_seconds: int) -> int:
+        window = int(time.time() // window_seconds)
+        resp = self._table.update_item(
+            Key={"PK": f"RATE#{key}", "SK": str(window)},
+            UpdateExpression="ADD hits :one SET expires_at = :exp",
+            ExpressionAttributeValues={":one": 1, ":exp": (window + 2) * window_seconds},
+            ReturnValues="UPDATED_NEW",
+        )
+        return int(resp["Attributes"]["hits"])

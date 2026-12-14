@@ -49,3 +49,36 @@ def test_input_validation(make_service):
     client = client_for(make_service([]))
     assert client.post("/v1/chat", json={"message": ""}).status_code == 422
     assert client.post("/v1/chat", json={"message": "hi", "session_id": "../etc"}).status_code == 422
+
+
+def test_demo_page_served(make_service):
+    r = client_for(make_service([])).get("/")
+    assert r.status_code == 200 and "Nova" in r.text
+
+
+def test_rate_limit_per_ip(make_service):
+    settings = Settings(_env_file=None, rate_limit_per_hour=2)
+    client = TestClient(create_app(service=make_service([]), settings=settings))
+    ip = {"x-forwarded-for": "203.0.113.7"}
+    codes = [
+        client.post("/v1/chat", json={"message": "talk to a human"}, headers=ip).status_code for _ in range(3)
+    ]
+    assert codes == [200, 200, 429]
+    other = {"x-forwarded-for": "198.51.100.1"}
+    assert client.post("/v1/chat", json={"message": "talk to a human"}, headers=other).status_code == 200
+
+
+def test_demo_endpoints(make_service):
+    service = make_service([call("cancel_order", order_id="ORD-1003"), AIMessage(content="Cancelled.")])
+    client = TestClient(create_app(service=service, settings=Settings(_env_file=None, demo_mode=True)))
+    customers = client.get("/v1/demo/customers").json()
+    assert customers[0]["customer_id"] == "C-1001" and len(customers[0]["orders"]) == 3
+
+    client.post("/v1/chat", json={"message": "cancel ORD-1003", "customer_id": "C-1001"})
+    assert service.repo.get_order("ORD-1003").status == "cancelled"
+    assert client.post("/v1/demo/reset").json()["status"] == "reset"
+    assert service.repo.get_order("ORD-1003").status == "processing"
+
+
+def test_demo_endpoints_hidden_by_default(make_service):
+    assert client_for(make_service([])).get("/v1/demo/customers").status_code == 404

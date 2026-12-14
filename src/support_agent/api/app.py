@@ -1,18 +1,35 @@
-"""FastAPI application. Runs under uvicorn locally and under Mangum on AWS Lambda."""
+"""FastAPI application. Runs under uvicorn locally, on Vercel (Python runtime) or on AWS Lambda."""
 
 import logging
 import secrets
+from functools import cache
+from importlib import resources
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..config import Settings, get_settings
+from ..data.seed import load_seed
 from ..metrics import compute_metrics
 from ..service import ChatResult, SupportService
 
 SESSION_ID = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+@cache
+def _demo_page() -> str:
+    return resources.files("support_agent.web").joinpath("index.html").read_text("utf-8")
+
+
+def _client_ip(request: Request) -> str:
+    # Vercel / API Gateway / most proxies put the original client first in X-Forwarded-For.
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")
 
 
 class ChatRequest(BaseModel):
@@ -52,11 +69,34 @@ def create_app(service: SupportService | None = None, settings: Settings | None 
         claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
         return claims.get("custom:customer_id") or claims.get("sub") or body.customer_id
 
+    def rate_limited(bucket: str, limit: int):
+        def check(request: Request, svc: SupportService = Depends(get_service)) -> None:
+            if limit <= 0:
+                return
+            if svc.repo.hit_rate_limit(f"{bucket}:{_client_ip(request)}", 3600) > limit:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Demo limit reached for this hour. Please try again later.",
+                )
+
+        return check
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def demo_page() -> str:
+        return _demo_page()
+
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok", "version": __version__}
 
-    @app.post("/v1/chat", response_model=ChatResult, dependencies=[Depends(require_api_key)])
+    @app.post(
+        "/v1/chat",
+        response_model=ChatResult,
+        dependencies=[
+            Depends(require_api_key),
+            Depends(rate_limited("chat", settings.rate_limit_per_hour)),
+        ],
+    )
     def chat(body: ChatRequest, request: Request, svc: SupportService = Depends(get_service)) -> ChatResult:
         return svc.handle(body.message, session_id=body.session_id, customer_id=_customer_id(request, body))
 
@@ -74,5 +114,36 @@ def create_app(service: SupportService | None = None, settings: Settings | None 
     @app.get("/v1/metrics", dependencies=[Depends(require_api_key)])
     def metrics(svc: SupportService = Depends(get_service)) -> dict:
         return compute_metrics(svc.repo.list_interactions())
+
+    # ---- demo helpers (DEMO_MODE=true): power the customer switcher in the UI ----------
+    if settings.demo_mode:
+
+        @app.get("/v1/demo/customers", tags=["demo"])
+        def demo_customers(svc: SupportService = Depends(get_service)) -> list[dict]:
+            return [
+                {
+                    "customer_id": c.customer_id,
+                    "name": c.name,
+                    "email": c.email,
+                    "plan": c.plan,
+                    "account_status": c.account_status,
+                    "orders": [
+                        {
+                            "order_id": o.order_id,
+                            "status": o.status.value,
+                            "items": ", ".join(i.name for i in o.items),
+                            "total": f"{o.total:.2f} {o.currency}",
+                        }
+                        for o in svc.repo.list_orders(c.customer_id)
+                    ],
+                }
+                for c in svc.repo.list_customers()
+            ]
+
+        @app.post("/v1/demo/reset", tags=["demo"], dependencies=[Depends(rate_limited("reset", 20))])
+        def demo_reset(svc: SupportService = Depends(get_service)) -> dict:
+            customers, orders = load_seed()
+            svc.repo.seed(customers, orders)
+            return {"status": "reset", "customers": len(customers), "orders": len(orders)}
 
     return app

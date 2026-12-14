@@ -4,7 +4,9 @@ Production-style AI agent that resolves Tier-1 e-commerce support tickets end to
 
 **Impact in production:** 68% of Tier-1 tickets automated · average resolution time cut from **18 min to 3.5 min**.
 
-![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB) ![LangChain](https://img.shields.io/badge/LangChain-1.x-1C3C3C) ![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1C3C3C) ![OpenAI](https://img.shields.io/badge/OpenAI-function%20calling-412991) ![AWS](https://img.shields.io/badge/AWS-Lambda%20%7C%20API%20Gateway%20%7C%20DynamoDB-FF9900)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB) ![LangChain](https://img.shields.io/badge/LangChain-1.x-1C3C3C) ![LangGraph](https://img.shields.io/badge/LangGraph-1.x-1C3C3C) ![Gemini](https://img.shields.io/badge/Gemini%20%7C%20OpenAI-function%20calling-412991) ![Vercel](https://img.shields.io/badge/Vercel-MongoDB%20Atlas-000000) ![AWS](https://img.shields.io/badge/AWS-Lambda%20%7C%20API%20Gateway%20%7C%20DynamoDB-FF9900)
+
+The demo UI lets you sign in as one of three demo customers, chat with the agent, and see for each turn the triage result, the tools the model called and whether it resolved the issue or escalated it.
 
 ---
 
@@ -12,15 +14,22 @@ Production-style AI agent that resolves Tier-1 e-commerce support tickets end to
 
 ```mermaid
 flowchart LR
-    C[Customer / Web widget] -->|HTTPS + JWT| G[API Gateway<br/>HTTP API]
-    G --> L[AWS Lambda<br/>FastAPI + Mangum]
-    L --> S[SupportService]
+    C[Customer / Web widget] -->|HTTPS| H[Vercel function<br/>or AWS Lambda + API Gateway]
+    H --> S[SupportService<br/>FastAPI]
     S --> GR[LangGraph agent]
-    GR <-->|function calling| LLM[(OpenAI)]
+    GR <-->|function calling| LLM[(Gemini / OpenAI / Groq)]
     GR --> T[9 tools]
-    T --> D[(DynamoDB<br/>single table)]
+    T --> D[(MongoDB Atlas<br/>or DynamoDB)]
     S --> D
 ```
+
+The agent code does not depend on where it runs. Hosting, LLM provider and database are each chosen with one environment variable:
+
+| Layer | Free deployment (live demo) | AWS deployment |
+|---|---|---|
+| Hosting | Vercel Python function | Lambda (container) + API Gateway HTTP API |
+| LLM | Gemini free tier | OpenAI |
+| Storage | MongoDB Atlas M0 | DynamoDB single table |
 
 Each customer turn runs through a LangGraph state machine:
 
@@ -66,7 +75,8 @@ flowchart LR
 - **Graceful degradation:** if the LLM or graph fails, the customer still gets a reply with a ticket ID and the failure is recorded as an escalation.
 - **Stateless compute:** conversation memory is stored in DynamoDB with a 7-day TTL, so any Lambda container can serve any turn.
 - **Observability:** every turn records intent, resolution, tools used and latency. `GET /v1/metrics` reports automation rate, p95 latency, per-intent automation and tool usage. LangSmith tracing turns on with environment variables.
-- **Provider-agnostic:** OpenAI by default; switch to Groq (or any LangChain chat model that supports tool calling) with one environment variable.
+- **Provider-agnostic:** Gemini, OpenAI or Groq (or any LangChain chat model that supports tool calling), chosen with one environment variable.
+- **Public-demo safe:** per-IP hourly rate limit stored in the database, so it holds across serverless instances and protects the free LLM quota.
 
 ## Quickstart (local, about 2 minutes)
 
@@ -74,8 +84,9 @@ flowchart LR
 git clone https://github.com/Rammsharma/ai-support-agent.git
 cd ai-support-agent
 make install                 # creates .venv, installs with dev extras
-cp .env.example .env         # add OPENAI_API_KEY (or LLM_PROVIDER=groq + GROQ_API_KEY)
-make chat                    # terminal chat as customer C-1001
+cp .env.example .env         # add GEMINI_API_KEY (free: https://aistudio.google.com/apikey)
+make serve                   # demo UI at http://localhost:8080
+make chat                    # or chat in the terminal as customer C-1001
 ```
 
 Example session (exact wording varies by model):
@@ -132,8 +143,32 @@ Example response:
 | `GET` | `/v1/tickets/{id}` | Ticket created by an escalation |
 | `GET` | `/v1/metrics` | Automation rate, latency, per-intent breakdown |
 | `GET` | `/health` | Liveness check |
+| `GET` | `/` | Demo chat UI |
+| `GET` | `/v1/demo/customers` | Demo customers and their orders (only with `DEMO_MODE=true`) |
+| `POST` | `/v1/demo/reset` | Restore demo orders after refunds or cancellations (only with `DEMO_MODE=true`) |
 
 If `API_KEY` is set, the `/v1` routes require an `X-API-Key` header.
+
+## Deploy for free (Vercel + MongoDB Atlas + Gemini)
+
+1. **Gemini key:** create a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+2. **MongoDB:** create a free M0 cluster on [MongoDB Atlas](https://www.mongodb.com/atlas), add a database user, allow access from anywhere (`0.0.0.0/0`, since Vercel has no fixed IPs) and copy the connection string. An existing cluster works too: the agent uses its own `support_agent` database and loads the demo data on first start.
+3. **Deploy:**
+
+```bash
+npm i -g vercel
+vercel link
+vercel env add LLM_PROVIDER production          # gemini
+vercel env add GEMINI_API_KEY production
+vercel env add STORAGE_BACKEND production       # mongodb
+vercel env add MONGODB_URI production
+vercel env add DEMO_MODE production             # true
+vercel env add LLM_TRIAGE production            # false (saves one LLM call per turn)
+vercel env add RATE_LIMIT_PER_HOUR production   # 30
+vercel --prod
+```
+
+[`api/index.py`](api/index.py) exposes the FastAPI app to Vercel's Python runtime and [`vercel.json`](vercel.json) routes every path to it. Pushes to `main` redeploy automatically once the GitHub repo is connected in the Vercel dashboard.
 
 ## Deploy to AWS (Lambda + API Gateway + DynamoDB)
 
@@ -165,11 +200,11 @@ For a long-running container instead (ECS, Fargate, Cloud Run): `docker build -t
 ## Tests
 
 ```bash
-make test     # 31 tests, no API key or AWS account needed
+make test     # 40 tests, no API key, database or cloud account needed
 make lint
 ```
 
-The agent tests drive the real LangGraph graph with a scripted tool-calling chat model. They cover the tool loop, escalation paths, multi-turn memory, the runaway-loop cutoff, LLM-failure fallback and PII redaction. The DynamoDB repository is tested against `moto`.
+The agent tests drive the real LangGraph graph with a scripted tool-calling chat model. They cover the tool loop, escalation paths, multi-turn memory, the runaway-loop cutoff, LLM-failure fallback, PII redaction and rate limiting. The MongoDB repository is tested against `mongomock` and the DynamoDB repository against `moto`.
 
 ## Project layout
 
@@ -177,14 +212,17 @@ The agent tests drive the real LangGraph graph with a scripted tool-calling chat
 src/support_agent/
 ├── agent/            # LangGraph graph, triage classifier, prompts, PII guardrails
 ├── tools/            # 9 function-calling tools with business rules
-├── repositories/     # storage protocol + in-memory and DynamoDB implementations
+├── repositories/     # storage protocol + in-memory, MongoDB and DynamoDB implementations
 ├── api/              # FastAPI app
+├── web/              # demo chat UI (single HTML file, no build step)
 ├── data/             # demo seed data + help-center articles (knowledge base)
 ├── service.py        # SupportService: one turn = triage → agent → persist → metrics
 ├── knowledge_base.py # TF-IDF section retriever
 ├── metrics.py        # automation rate, latency KPIs
 ├── handler.py        # AWS Lambda entry point (Mangum)
 └── cli.py            # terminal chat
+api/index.py          # Vercel entry point
+vercel.json           # Vercel routing
 template.yaml         # AWS SAM infrastructure
 ```
 

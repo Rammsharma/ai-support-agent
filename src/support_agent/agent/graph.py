@@ -50,7 +50,13 @@ def build_support_graph(
     settings: Settings,
     classifier: TriageClassifier,
 ):
-    llm_with_tools = llm.bind_tools(tools)
+    # Retry only the model call on transient provider errors (disconnects, 5xx, timeouts).
+    # Tools are not retried here, so side effects such as refunds can never run twice.
+    llm_with_tools = llm.bind_tools(tools).with_retry(
+        stop_after_attempt=3,
+        wait_exponential_jitter=True,
+        exponential_jitter_params={"initial": 0.5, "max": 4},
+    )
 
     def triage(state: SupportState) -> dict:
         result = classifier.classify(_latest_human_text(state))

@@ -1,6 +1,8 @@
 """In-memory repository, seeded with demo data. Used for local dev and tests."""
 
 import threading
+import time
+from collections import defaultdict
 
 from ..data.seed import load_seed
 from ..models import Customer, Interaction, Order, Ticket
@@ -15,7 +17,22 @@ class InMemoryRepository:
         self._tickets: dict[str, Ticket] = {}
         self._conversations: dict[str, list[dict]] = {}
         self._interactions: list[Interaction] = []
+        self._rate: dict[str, int] = defaultdict(int)
         self._lock = threading.Lock()
+
+    def list_customers(self) -> list[Customer]:
+        return [c.model_copy(deep=True) for c in self._customers.values()]
+
+    def seed(self, customers: list[Customer], orders: list[Order]) -> None:
+        with self._lock:
+            self._customers = {c.customer_id: c for c in customers}
+            self._orders = {o.order_id: o for o in orders}
+
+    def hit_rate_limit(self, key: str, window_seconds: int) -> int:
+        bucket = f"{key}:{int(time.time() // window_seconds)}"
+        with self._lock:
+            self._rate[bucket] += 1
+            return self._rate[bucket]
 
     def get_customer(self, customer_id: str) -> Customer | None:
         c = self._customers.get(customer_id)

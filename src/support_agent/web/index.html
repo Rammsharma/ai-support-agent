@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova · AI Customer Support Agent</title>
+<meta name="description" content="Live demo: LangGraph function-calling agent that resolves Tier-1 support tickets end to end.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2310b981'/><path d='M9 21V11l7 6 7-6v10' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e5e7eb;
+    --accent: #10b981; --accent-ink: #047857; --accent-soft: #ecfdf5;
+    --warn: #b45309; --warn-soft: #fffbeb; --danger: #b91c1c;
+    --radius: 14px; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.04);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; cursor: pointer; }
+  .app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+
+  /* header */
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .logo { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; flex: none; }
+  .title { font-weight: 650; font-size: 15px; }
+  .subtitle { color: var(--muted); font-size: 12.5px; }
+  header nav { margin-left: auto; display: flex; gap: 8px; }
+  header nav a {
+    color: var(--ink); text-decoration: none; font-size: 13px; padding: 6px 12px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  }
+  header nav a:hover { border-color: #cbd5e1; }
+
+  /* layout */
+  main { display: grid; grid-template-columns: 290px minmax(0, 1fr) 310px; gap: 16px; padding: 16px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  aside { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; }
+  .section { padding: 16px; }
+  .section h3 { margin: 0 0 10px; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  /* customer switcher */
+  .customers { display: grid; gap: 8px; }
+  .customer {
+    text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
+    padding: 10px 12px; display: grid; grid-template-columns: 32px 1fr; gap: 10px; align-items: center;
+  }
+  .customer:hover { border-color: #cbd5e1; }
+  .customer[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 650; font-size: 12px; background: #e2e8f0; color: #334155; }
+  .customer[aria-pressed="true"] .avatar { background: var(--accent); color: white; }
+  .customer .name { font-weight: 600; }
+  .customer .meta { color: var(--muted); font-size: 12px; }
+  .orders { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .orders li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; }
+  .orders .oid { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .orders .item { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: #334155; white-space: nowrap; }
+  .pill.shipped { background: #eff6ff; color: #1d4ed8; }
+  .pill.delivered { background: var(--accent-soft); color: var(--accent-ink); }
+  .pill.processing { background: #f5f3ff; color: #6d28d9; }
+  .pill.refunded, .pill.cancelled { background: #f1f5f9; color: #64748b; }
+  .pill.locked { background: #fef2f2; color: var(--danger); }
+  .reset { width: 100%; margin-top: 12px; border: 1px dashed #cbd5e1; background: transparent; border-radius: 8px; padding: 7px; color: var(--muted); font-size: 12.5px; }
+  .reset:hover { color: var(--ink); border-color: #94a3b8; }
+
+  /* chat */
+  .chat { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+  .chat-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .chat-head .who { font-weight: 600; }
+  .chat-head .as { color: var(--muted); font-size: 12.5px; margin-left: auto; }
+  .thread { overflow-y: auto; padding: 20px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 78%; display: grid; gap: 4px; }
+  .msg .bubble { padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.agent .bubble { background: #f1f5f9; border-top-left-radius: 4px; }
+  .msg.customer { align-self: flex-end; }
+  .msg.customer .bubble { background: var(--ink); color: white; border-top-right-radius: 4px; }
+  .msg .tags { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11.5px; color: var(--muted); }
+  .msg .tags span { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+  .msg .tags .esc { color: var(--warn); border-color: #fde68a; background: var(--warn-soft); }
+  .msg .tags .auto { color: var(--accent-ink); border-color: #a7f3d0; background: var(--accent-soft); }
+  .msg.error .bubble { background: #fef2f2; color: var(--danger); }
+  .typing { display: inline-flex; gap: 4px; padding: 14px; }
+  .typing i { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  .composer { border-top: 1px solid var(--line); padding: 12px; display: grid; gap: 10px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: #334155; }
+  .chip:hover { border-color: var(--accent); color: var(--accent-ink); }
+  form { display: flex; gap: 8px; }
+  textarea {
+    flex: 1; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    font: inherit; min-height: 44px; max-height: 140px; outline: none;
+  }
+  textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .send { border: 0; border-radius: 10px; background: var(--accent); color: white; padding: 0 18px; font-weight: 600; }
+  .send:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* trace + metrics */
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; font-size: 13px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; text-align: right; font-weight: 550; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 650; padding: 2px 10px; border-radius: 999px; }
+  .badge.automated { background: var(--accent-soft); color: var(--accent-ink); }
+  .badge.escalated { background: var(--warn-soft); color: var(--warn); }
+  .steps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 0; }
+  .steps li { position: relative; padding: 0 0 12px 22px; font-size: 13px; }
+  .steps li::before { content: ""; position: absolute; left: 4px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .steps li::after { content: ""; position: absolute; left: 7.5px; top: 16px; bottom: 0; width: 1px; background: var(--line); }
+  .steps li:last-child::after { display: none; }
+  .steps code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #f1f5f9; padding: 1px 6px; border-radius: 5px; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .big { font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+  .big small { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .bar { height: 8px; border-radius: 999px; background: #f1f5f9; overflow: hidden; margin: 10px 0 14px; display: flex; }
+  .bar span { display: block; height: 100%; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: #f8fafc; border-radius: 10px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 16px; }
+  .stat span { font-size: 11.5px; color: var(--muted); }
+  .stack { color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .stack b { color: var(--ink); font-weight: 600; }
+
+  @media (max-width: 1180px) {
+    main { grid-template-columns: 260px minmax(0, 1fr); }
+    aside.right { grid-column: 1 / -1; flex-direction: row; overflow: visible; }
+    aside.right .card { flex: 1; }
+  }
+  @media (max-width: 760px) {
+    .app { height: auto; min-height: 100vh; }
+    main { grid-template-columns: 1fr; padding: 10px; }
+    aside.right { flex-direction: column; }
+    .chat { height: 78vh; }
+    header nav a.hide-sm { display: none; }
+    .msg { max-width: 92%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 32 32"><path d="M8 23V9l8 7 8-7v14" stroke="white" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div>
+      <div class="title">Nova · AI Customer Support Agent</div>
+      <div class="subtitle">LangGraph function calling · resolves Tier-1 tickets end to end, escalates the rest</div>
+    </div>
+    <nav>
+      <a class="hide-sm" href="/docs" target="_blank" rel="noopener">API docs</a>
+      <a href="https://github.com/Rammsharma/ai-support-agent" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <aside>
+      <div class="card section">
+        <h3>Sign in as</h3>
+        <div class="customers" id="customers"><div class="empty">Loading demo customers…</div></div>
+      </div>
+      <div class="card section">
+        <h3 id="orders-title">Orders</h3>
+        <ul class="orders" id="orders"></ul>
+        <button class="reset" id="reset" type="button">↺ Reset demo data</button>
+      </div>
+    </aside>
+
+    <section class="card chat" aria-label="Chat">
+      <div class="chat-head">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="who">Nova</span>
+        <span class="as" id="signed-in-as"></span>
+      </div>
+      <div class="thread" id="thread" aria-live="polite"></div>
+      <div class="composer">
+        <div class="chips" id="chips"></div>
+        <form id="form">
+          <textarea id="input" rows="1" maxlength="4000" placeholder="Ask about an order, a refund, your account…" aria-label="Message"></textarea>
+          <button class="send" id="send" type="submit">Send</button>
+        </form>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="card section">
+        <h3>How the agent handled it</h3>
+        <div id="trace"><p class="empty">Send a message to see the triage result, the tools the model called and how the turn was resolved.</p></div>
+      </div>
+      <div class="card section">
+        <h3>Live metrics</h3>
+        <div id="metrics"><p class="empty">No conversations yet.</p></div>
+      </div>
+      <div class="card section stack">
+        <h3>Under the hood</h3>
+        <b>Python</b> · LangChain · <b>LangGraph</b> state machine (triage → tools loop → handoff) ·
+        9 function-calling tools with business rules in code · PII redaction ·
+        <b>Gemini</b> · <b>MongoDB Atlas</b> · FastAPI on <b>Vercel</b>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+const SCENARIOS = {
+  "C-1001": ["Where is my headphones order?", "Refund my keyboard, it double-types", "Cancel my USB-C cable order", "How long do card refunds take?"],
+  "C-1002": ["I want a refund for my smartwatch ORD-1004", "Can I return the mouse I bought last month?", "I was charged twice!! This is unacceptable"],
+  "C-1003": ["I can't log in, reset my password for daniel@example.com", "My speaker ORD-1006 is late, where is it?", "Let me talk to a human"],
+  guest: ["Track order ORD-1001", "What's your shipping policy?", "Do Pro members get free express shipping?"],
+};
+const TOOL_LABELS = {
+  get_order_status: "Looked up the order", list_recent_orders: "Listed recent orders",
+  track_shipment: "Fetched live tracking", cancel_order: "Cancelled the order",
+  process_refund: "Ran the refund with policy checks", get_account_overview: "Read the account",
+  send_password_reset: "Handled the password reset", search_knowledge_base: "Searched the policy knowledge base",
+  escalate_to_human: "Opened a ticket for a specialist",
+};
+
+const $ = (id) => document.getElementById(id);
+const state = { customers: [], customerId: null, sessionId: null, busy: false };
+
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function initials(name) { return name.split(" ").map((p) => p[0]).join("").slice(0, 2).toUpperCase(); }
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { headers: { "content-type": "application/json" }, ...options });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.detail && typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+  return body;
+}
+
+function renderCustomers() {
+  const list = [...state.customers, { customer_id: null, name: "Guest", plan: "not signed in", orders: [] }];
+  $("customers").innerHTML = list.map((c) => `
+    <button class="customer" type="button" data-id="${c.customer_id ?? ""}" aria-pressed="${c.customer_id === state.customerId}">
+      <span class="avatar">${c.customer_id ? esc(initials(c.name)) : "?"}</span>
+      <span><span class="name">${esc(c.name)}</span>
+        <span class="meta">${c.customer_id ? esc(c.customer_id) + " · " + esc(c.plan) : esc(c.plan)}
+        ${c.account_status === "locked" ? '<span class="pill locked">locked</span>' : ""}</span></span>
+    </button>`).join("");
+  $("customers").querySelectorAll(".customer").forEach((b) =>
+    b.addEventListener("click", () => selectCustomer(b.dataset.id || null)));
+}
+
+function renderOrders() {
+  const c = state.customers.find((x) => x.customer_id === state.customerId);
+  $("orders-title").textContent = c ? `${c.name.split(" ")[0]}'s orders` : "Orders";
+  $("orders").innerHTML = c && c.orders.length
+    ? c.orders.map((o) => `<li><span><span class="oid">${esc(o.order_id)}</span><br><span class="item">${esc(o.items)}</span></span>
+        <span class="pill ${esc(o.status)}">${esc(o.status)}</span></li>`).join("")
+    : `<li class="empty">${c ? "No orders." : "Guests can track an order by its ID, e.g. ORD-1001."}</li>`;
+}
+
+function renderChips() {
+  const items = SCENARIOS[state.customerId || "guest"] || [];
+  $("chips").innerHTML = items.map((t) => `<button class="chip" type="button">${esc(t)}</button>`).join("");
+  $("chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => send(b.textContent)));
+}
+
+function addMessage(role, text, tags = "") {
+  const el = document.createElement("div");
+  el.className = `msg ${role}`;
+  el.innerHTML = `<div class="bubble">${esc(text)}</div>${tags ? `<div class="tags">${tags}</div>` : ""}`;
+  $("thread").appendChild(el);
+  $("thread").scrollTop = $("thread").scrollHeight;
+  return el;
+}
+
+function selectCustomer(id) {
+  state.customerId = id;
+  state.sessionId = null;
+  const c = state.customers.find((x) => x.customer_id === id);
+  $("signed-in-as").textContent = c ? `signed in as ${c.name} (${c.customer_id})` : "guest session";
+  $("thread").innerHTML = "";
+  addMessage("agent", c
+    ? `Hi ${c.name.split(" ")[0]}, I'm Nova. I can track orders, process refunds and cancellations, reset passwords and answer policy questions. What can I help with?`
+    : "Hi, I'm Nova. You're not signed in, so share an order ID (e.g. ORD-1001) or ask me about our policies.");
+  renderCustomers(); renderOrders(); renderChips();
+  $("input").focus();
+}
+
+function renderTrace(r) {
+  const steps = [`Triage: <code>${esc(r.intent)}</code>, ${esc(r.sentiment)} sentiment, ${esc(r.priority)} priority`];
+  r.tools_used.forEach((t) => steps.push(`${esc(TOOL_LABELS[t] || t)} <code>${esc(t)}</code>`));
+  if (r.ticket_id) steps.push(`Handed off with ticket <code>${esc(r.ticket_id)}</code>`);
+  else steps.push("Answered without a human");
+  $("trace").innerHTML = `
+    <dl class="kv">
+      <dt>Resolution</dt><dd><span class="badge ${esc(r.resolution)}">${r.resolution === "automated" ? "Automated" : "Escalated"}</span></dd>
+      <dt>Latency</dt><dd>${(r.latency_ms / 1000).toFixed(1)} s</dd>
+      <dt>Tool calls</dt><dd>${r.tools_used.length}</dd>
+    </dl>
+    <ol class="steps">${steps.map((s) => `<li>${s}</li>`).join("")}</ol>`;
+}
+
+async function refreshMetrics() {
+  try {
+    const m = await api("/v1/metrics");
+    if (!m.total_interactions) return;
+    const autoPct = m.automation_rate_pct;
+    $("metrics").innerHTML = `
+      <div class="big">${autoPct}% <small>automated</small></div>
+      <div class="bar" title="${m.automated} automated · ${m.escalated} escalated">
+        <span style="width:${autoPct}%;background:var(--accent)"></span>
+        <span style="width:${100 - autoPct}%;background:#fbbf24"></span>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>${m.total_interactions}</b><span>turns</span></div>
+        <div class="stat"><b>${m.escalated}</b><span>escalated</span></div>
+        <div class="stat"><b>${(m.avg_latency_ms / 1000).toFixed(1)}s</b><span>avg time</span></div>
+      </div>`;
+  } catch { /* metrics are optional */ }
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || state.busy) return;
+  state.busy = true; $("send").disabled = true;
+  $("input").value = ""; autosize();
+  addMessage("customer", text);
+  const typing = document.createElement("div");
+  typing.className = "msg agent";
+  typing.innerHTML = '<div class="bubble typing"><i></i><i></i><i></i></div>';
+  $("thread").appendChild(typing); $("thread").scrollTop = $("thread").scrollHeight;
+  try {
+    const r = await api("/v1/chat", { method: "POST", body: JSON.stringify({ message: text, session_id: state.sessionId, customer_id: state.customerId }) });
+    state.sessionId = r.session_id;
+    typing.remove();
+    const tags = [`<span class="${r.resolution === "automated" ? "auto" : "esc"}">${esc(r.resolution)}</span>`,
+      ...r.tools_used.map((t) => `<span>${esc(t)}</span>`),
+      r.ticket_id ? `<span class="esc">${esc(r.ticket_id)}</span>` : ""].join("");
+    addMessage("agent", r.reply, tags);
+    renderTrace(r);
+    refreshMetrics();
+    if (r.tools_used.some((t) => ["process_refund", "cancel_order"].includes(t))) loadCustomers(false);
+  } catch (err) {
+    typing.remove();
+    addMessage("error", err.message);
+  } finally {
+    state.busy = false; $("send").disabled = false; $("input").focus();
+  }
+}
+
+async function loadCustomers(select = true) {
+  try {
+    state.customers = await api("/v1/demo/customers");
+  } catch {
+    state.customers = [];
+  }
+  if (select) selectCustomer(state.customers[0]?.customer_id ?? null);
+  else { renderCustomers(); renderOrders(); }
+}
+
+function autosize() { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; }
+
+$("form").addEventListener("submit", (e) => { e.preventDefault(); send($("input").value); });
+$("input").addEventListener("input", autosize);
+$("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } });
+$("reset").addEventListener("click", async () => {
+  try { await api("/v1/demo/reset", { method: "POST" }); await loadCustomers(false); selectCustomer(state.customerId); }
+  catch (err) { addMessage("error", err.message); }
+});
+
+loadCustomers();
+refreshMetrics();
+</script>
+</body>
+</html>

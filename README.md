@@ -168,7 +168,7 @@ vercel env add RATE_LIMIT_PER_HOUR production   # 30
 vercel --prod
 ```
 
-[`api/index.py`](api/index.py) exposes the FastAPI app to Vercel's Python runtime and [`vercel.json`](vercel.json) routes every path to it. Pushes to `main` redeploy automatically once the GitHub repo is connected in the Vercel dashboard.
+Vercel detects FastAPI, installs the package from `pyproject.toml` and serves the app exported by [`api/index.py`](api/index.py) for every path. Pushes to `main` redeploy automatically once the GitHub repo is connected in the Vercel dashboard.
 
 ## Deploy to AWS (Lambda + API Gateway + DynamoDB)
 

@@ -82,3 +82,11 @@ def test_demo_endpoints(make_service):
 
 def test_demo_endpoints_hidden_by_default(make_service):
     assert client_for(make_service([])).get("/v1/demo/customers").status_code == 404
+
+
+def test_missing_llm_key_returns_clear_503():
+    settings = Settings(_env_file=None, llm_provider="gemini", gemini_api_key=None, demo_mode=True)
+    client = TestClient(create_app(settings=settings))
+    assert client.get("/health").status_code == 200
+    r = client.post("/v1/chat", json={"message": "hi"})
+    assert r.status_code == 503 and "GEMINI_API_KEY" in r.json()["detail"]

@@ -1,0 +1,22 @@
+# Full local stack: API + DynamoDB Local.
+#   docker compose up --build
+#   docker compose run --rm api python -m scripts.create_table --endpoint http://dynamodb:8000   (first time)
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: "-jar DynamoDBLocal.jar -sharedDb -inMemory"
+    ports: ["8000:8000"]
+
+  api:
+    build: .
+    ports: ["8080:8080"]
+    env_file: .env
+    environment:
+      STORAGE_BACKEND: dynamodb
+      DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    volumes:
+      - ./scripts:/home/app/scripts:ro
+    working_dir: /home/app
+    depends_on: [dynamodb]

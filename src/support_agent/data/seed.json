@@ -1,0 +1,58 @@
+{
+  "customers": [
+    {"customer_id": "C-1001", "name": "Aarav Mehta", "email": "aarav@example.com", "plan": "Pro", "account_status": "active", "created_days_ago": 420},
+    {"customer_id": "C-1002", "name": "Sara Khan", "email": "sara@example.com", "plan": "Basic", "account_status": "active", "created_days_ago": 210},
+    {"customer_id": "C-1003", "name": "Daniel Wright", "email": "daniel@example.com", "plan": "Basic", "account_status": "locked", "created_days_ago": 95}
+  ],
+  "orders": [
+    {
+      "order_id": "ORD-1001", "customer_id": "C-1001", "status": "shipped", "total": 59.99,
+      "items": [{"sku": "HP-220", "name": "Wireless Headphones", "quantity": 1, "unit_price": 59.99}],
+      "placed_days_ago": 3, "eta_in_days": 1, "carrier": "BlueDart", "tracking_number": "BD7781234IN",
+      "tracking_events": [
+        {"days_ago": 3, "status": "Label created", "location": "Mumbai, IN"},
+        {"days_ago": 2, "status": "Picked up by carrier", "location": "Mumbai, IN"},
+        {"days_ago": 1, "status": "In transit", "location": "Pune Hub, IN"},
+        {"days_ago": 0.2, "status": "Out for delivery", "location": "Bengaluru, IN"}
+      ]
+    },
+    {
+      "order_id": "ORD-1002", "customer_id": "C-1001", "status": "delivered", "total": 89.50,
+      "items": [{"sku": "KB-75", "name": "Mechanical Keyboard", "quantity": 1, "unit_price": 89.50}],
+      "placed_days_ago": 11, "delivered_days_ago": 6, "carrier": "Delhivery", "tracking_number": "DL55120988",
+      "tracking_events": [
+        {"days_ago": 10, "status": "Picked up by carrier", "location": "Delhi, IN"},
+        {"days_ago": 6, "status": "Delivered", "location": "Bengaluru, IN"}
+      ]
+    },
+    {
+      "order_id": "ORD-1003", "customer_id": "C-1001", "status": "processing", "total": 24.00,
+      "items": [{"sku": "CB-USB", "name": "USB-C Cable (2-pack)", "quantity": 2, "unit_price": 12.00}],
+      "placed_days_ago": 0.1, "eta_in_days": 5
+    },
+    {
+      "order_id": "ORD-1004", "customer_id": "C-1002", "status": "delivered", "total": 249.00,
+      "items": [{"sku": "SW-PRO", "name": "Smartwatch Pro", "quantity": 1, "unit_price": 249.00}],
+      "placed_days_ago": 14, "delivered_days_ago": 10, "carrier": "BlueDart", "tracking_number": "BD7790011IN",
+      "tracking_events": [
+        {"days_ago": 13, "status": "Picked up by carrier", "location": "Chennai, IN"},
+        {"days_ago": 10, "status": "Delivered", "location": "Hyderabad, IN"}
+      ]
+    },
+    {
+      "order_id": "ORD-1005", "customer_id": "C-1002", "status": "delivered", "total": 35.00,
+      "items": [{"sku": "MS-01", "name": "Wireless Mouse", "quantity": 1, "unit_price": 35.00}],
+      "placed_days_ago": 50, "delivered_days_ago": 45, "carrier": "Delhivery", "tracking_number": "DL55002231",
+      "tracking_events": [{"days_ago": 45, "status": "Delivered", "location": "Hyderabad, IN"}]
+    },
+    {
+      "order_id": "ORD-1006", "customer_id": "C-1003", "status": "shipped", "total": 129.00,
+      "items": [{"sku": "SPK-BT", "name": "Bluetooth Speaker", "quantity": 1, "unit_price": 129.00}],
+      "placed_days_ago": 6, "eta_in_days": -1, "carrier": "Ekart", "tracking_number": "EK00918273",
+      "tracking_events": [
+        {"days_ago": 5, "status": "Picked up by carrier", "location": "Kolkata, IN"},
+        {"days_ago": 3, "status": "Delayed: weather disruption", "location": "Nagpur Hub, IN"}
+      ]
+    }
+  ]
+}
